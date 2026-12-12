@@ -1,0 +1,181 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><title>Smart Photo, Video & Document Studio</title>
+<meta name="claude:search" content="A browser-based studio for converting images to PDF, scanning documents to black text on white, auto-cropping, batch OCR, text and PPTX to PDF, photo cropping, and Ken Burns photo-to-video export. Everything runs client-side with a batch queue, progress bars and dark/light mode.">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js"></script>
+<style>
+:root{--bg:#f6f7f9;--card:#fff;--tx:#14171c;--mu:#667085;--bd:#dde1e7;--ac:#4f46e5;--ac2:#eef0ff;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px);color-scheme:light}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#0f1115;--card:#181b21;--tx:#e8eaee;--mu:#9aa3b2;--bd:#2a2f38;--ac:#818cf8;--ac2:#232748;color-scheme:dark}}
+:root[data-theme="dark"]{--bg:#0f1115;--card:#181b21;--tx:#e8eaee;--mu:#9aa3b2;--bd:#2a2f38;--ac:#818cf8;--ac2:#232748;color-scheme:dark}
+html{scroll-padding-top:env(safe-area-inset-top,0px)}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--tx);font:14px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+.w{max-width:1100px;margin:auto;padding:14px}
+header{display:flex;justify-content:space-between;align-items:center;gap:8px}h1{font-size:19px;margin:0}
+.card{background:var(--card);border:1px solid var(--bd);border-radius:12px;padding:14px;margin-top:12px}
+button,select,input,textarea{font:inherit;color:var(--tx);background:var(--card);border:1px solid var(--bd);border-radius:8px;padding:6px 10px}
+button{cursor:pointer}button.p{background:var(--ac);border-color:var(--ac);color:#fff}button:disabled{opacity:.5}
+input[type=range]{padding:0;width:130px}input[type=checkbox]{width:auto}textarea{width:100%;min-height:140px;font-family:ui-monospace,monospace}
+.r{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin:8px 0}label{display:inline-flex;gap:6px;align-items:center;color:var(--mu)}
+#dz{border:2px dashed var(--bd);border-radius:12px;padding:16px;text-align:center;color:var(--mu);cursor:pointer}#dz.o{border-color:var(--ac);background:var(--ac2)}
+#q{display:flex;gap:8px;overflow-x:auto;padding:8px 0}.t{position:relative;flex:none;border:2px solid var(--bd);border-radius:8px;padding:2px;cursor:grab;background:var(--card)}.t.s{border-color:var(--ac)}
+.t canvas{display:block;height:64px;max-width:110px;object-fit:contain}.t span{position:absolute;top:0;right:2px;color:#e11;cursor:pointer;font-weight:700}
+nav{display:flex;gap:6px;overflow-x:auto;margin-top:12px}nav button.a{background:var(--ac);color:#fff;border-color:var(--ac)}
+.tab{display:none}.tab.a{display:block}
+.bar{height:20px;background:var(--bd);border-radius:10px;position:relative;overflow:hidden;margin:8px 0}.bar i{display:block;height:100%;width:0;background:var(--ac);transition:width .2s}.bar b{position:absolute;inset:0;text-align:center;font-size:12px;line-height:20px;font-weight:500;color:var(--tx)}
+canvas.pv{max-width:100%;border:1px solid var(--bd);border-radius:8px;background:#888}.ocr{border-top:1px solid var(--bd);padding:8px 0}
+#toast{color:var(--mu);margin-top:8px;min-height:20px}small{color:var(--mu)}
+</style></head><body><div class="w">
+<header><h1>Smart Photo, Video &amp; Document Studio</h1><button id="th">Dark / light</button></header>
+<div class="card"><div id="dz">Drop images or a .pptx here, or click to browse (JPG, PNG, WEBP, PPTX)<input id="fi" type="file" multiple accept="image/*,.pptx" hidden></div>
+<div class="r"><label><input type="checkbox" id="ac"> Auto-crop on upload</label><button id="clr">Clear queue</button><small>Drag thumbnails to reorder · click to select · all tools share this queue</small></div><div id="q"></div></div>
+<nav id="nav"><button data-t="pdf" class="a">Image → PDF / Scan</button><button data-t="bt">Batch Automation</button><button data-t="oc">Batch OCR</button><button data-t="tx">Text &amp; Slides → PDF</button><button data-t="cr">Photo Crop</button><button data-t="vd">Photo → Video</button></nav>
+
+<section class="card tab a" id="pdf"><div class="r">
+<label>Page <select id="sz"><option value="a4">A4</option><option value="letter">Letter</option><option value="fit">Fit to image</option></select></label>
+<label>Orientation <select id="or"><option value="auto">Auto</option><option value="p">Portrait</option><option value="l">Landscape</option></select></label>
+<label>Margin mm <input id="mg" type="number" value="10" min="0" max="50" style="width:64px"></label></div>
+<div class="r"><label><input type="checkbox" id="sOn"> Smart Scan (black text on white)</label><label><input type="checkbox" id="sSh" checked> Remove shadows</label><label><input type="checkbox" id="sInv" checked> Auto-fix inverted</label><label><input type="checkbox" id="sBw" checked> Pure B&amp;W</label></div>
+<div class="r"><label>Threshold <input type="range" id="sTh" min="60" max="230" value="165"></label><label>Brightness <input type="range" id="sBr" min="-60" max="60" value="0"></label><label>Contrast <input type="range" id="sCt" min="50" max="250" value="130"></label></div>
+<div class="r"><button id="bCrop">Auto-crop all</button><button id="bApply">Apply Smart Scan to queue</button><button class="p" id="bPdf">Export combined PDF</button><button id="bPdfS">Export separate PDFs (zip)</button></div>
+<div class="bar" id="b1"><i></i><b></b></div><canvas class="pv" id="pv"></canvas></section>
+
+<section class="card tab" id="bt"><div class="r"><label>Preset <select id="pre"><option value="crop,bw,ocr,txt">Auto-Crop → Black on White → OCR → TXT</option><option value="crop,bw,pdf">Auto-Crop → Black on White → PDF</option><option value="crop,ocr,txt,pdf">Auto-Crop → OCR → TXT + PDF</option><option value="">Custom</option></select></label></div>
+<div class="r"><label><input type="checkbox" id="p-crop">Auto-crop</label><label><input type="checkbox" id="p-bw">Black on white</label><label><input type="checkbox" id="p-ocr">OCR</label><label><input type="checkbox" id="p-txt">Export TXT</label><label><input type="checkbox" id="p-pdf">Export PDF</label></div>
+<button class="p" id="run">Run pipeline on whole queue</button> <small>Uses the Smart Scan sliders from the first tab. Results replace queue images.</small><div class="bar" id="b2"><i></i><b></b></div></section>
+
+<section class="card tab" id="oc"><div class="r"><button class="p" id="bOcr">Extract text from all</button><button id="cp">Copy all</button><button id="eT">.TXT</button><button id="eM">.MD</button><button id="eP">PDF</button></div><div class="bar" id="b3"><i></i><b></b></div><div id="ol"></div></section>
+
+<section class="card tab" id="tx"><div class="r"><label>Font size <input id="fs" type="number" value="12" style="width:64px"></label><label>Line spacing <input id="ls" type="number" step=".1" value="1.4" style="width:64px"></label><label>Header <input id="hd"></label><label>Footer <input id="ft" value="Page {p}"></label></div>
+<textarea id="tt"># Title&#10;&#10;Write **markdown-style** text. Use - bullets, #/##/### headings.&#10;&#10;---pagebreak---&#10;&#10;## Page two"></textarea>
+<div class="r"><button class="p" id="bTp">Download text PDF</button><small>Built-in PDF fonts: Latin characters only. PPTX slides load into the queue above; reorder there, then export from the first tab.</small></div>
+<div class="r"><button id="bPp">Load .pptx slides…</button><input id="pf" type="file" accept=".pptx" hidden></div></section>
+
+<section class="card tab" id="cr"><div class="r"><label>Shape <select id="ra"><option value="0">Freeform (drag to draw)</option><option value="1">1:1</option><option value=".8">4:5</option><option value="1.7778">16:9</option><option value=".5625">9:16</option></select></label>
+<button id="rL">⟲</button><button id="rR">⟳</button><button id="fH">Flip H</button><button id="fV">Flip V</button><label>Zoom <input type="range" id="zm" min="50" max="400" value="100"></label></div>
+<canvas class="pv" id="cc" width="720" height="440" style="touch-action:none"></canvas><div class="r"><button class="p" id="cAp">Apply crop to selected</button><button id="cDl">Download PNG</button><small>Wheel/slider zooms; with a fixed ratio, drag pans the photo.</small></div></section>
+
+<section class="card tab" id="vd"><div class="r"><label>Format <select id="va"><option value="1280,720">16:9</option><option value="720,1280">9:16</option><option value="720,720">1:1</option></select></label>
+<label>Sec/photo <input id="vd2" type="number" value="3" min="1" max="10" style="width:60px"></label><label>Speed <select id="vs"><option>.5</option><option selected>1</option><option>1.5</option><option>2</option></select></label>
+<label>Transition <select id="vt"><option>slide</option><option>fade</option><option>none</option></select></label><label><input type="checkbox" id="kb" checked> Ken Burns</label></div>
+<div class="r"><label>Overlay text <input id="vx" placeholder="Caption"></label><button id="vp">▶ Preview</button><button class="p" id="vr">Record &amp; download video</button></div>
+<canvas class="pv" id="vc" width="1280" height="720"></canvas><div class="bar" id="b4"><i></i><b></b></div><small>Exports WebM (or MP4 where the browser supports it) in real time via MediaRecorder. Guaranteed MP4 everywhere needs FFmpeg on a server.</small></section>
+<div id="toast"></div></div>
+<script>
+const $=s=>document.querySelector(s),$$=s=>[...document.querySelectorAll(s)];
+let Q=[],uid=0,sel=0,W;
+const msg=t=>$('#toast').textContent=t,tick=()=>new Promise(r=>setTimeout(r,0));
+const bar=(id,p,m)=>{$('#'+id+' i').style.width=p+'%';$('#'+id+' b').textContent=m||''};
+const cv=(w,h)=>{const c=document.createElement('canvas');c.width=Math.max(1,w|0);c.height=Math.max(1,h|0);return c};
+const dl=async(b,n)=>{const C=window.Capacitor;if(C&&C.isNativePlatform&&C.isNativePlatform()){try{const FS=C.registerPlugin('Filesystem'),SH=C.registerPlugin('Share');const data=await new Promise(r=>{const f=new FileReader();f.onload=()=>r(f.result.split(',')[1]);f.readAsDataURL(b)});const w=await FS.writeFile({path:n,data,directory:'CACHE'});await SH.share({title:n,url:w.uri,dialogTitle:'Save or share '+n});return}catch(e){msg('Save failed: '+(e.message||e));return}}const a=document.createElement('a');a.href=URL.createObjectURL(b);a.download=n;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),9e3)};
+const val=id=>+$('#'+id).value,chk=id=>$('#'+id).checked;
+// theme
+$('#th').onclick=()=>{const d=document.documentElement,dark=d.dataset.theme?d.dataset.theme==='dark':matchMedia('(prefers-color-scheme:dark)').matches;d.dataset.theme=dark?'light':'dark'};
+// tabs
+$('#nav').onclick=e=>{const t=e.target.dataset.t;if(!t)return;$$('nav button').forEach(b=>b.classList.toggle('a',b===e.target));$$('.tab').forEach(s=>s.classList.toggle('a',s.id===t));if(t==='cr')loadCrop();if(t==='oc')ocList();if(t==='pdf')pvR()};
+// ---------- image processing ----------
+function crop(c){const w=c.width,h=c.height,p=c.getContext('2d').getImageData(0,0,w,h).data,g=(x,y)=>{const i=4*(y*w+x);return(p[i]+p[i+1]+p[i+2])/3};
+ const bg=[g(2,2),g(w-3,2),g(2,h-3),g(w-3,h-3)].sort((a,b)=>a-b)[1];let x0=w,y0=h,x1=0,y1=0;
+ for(let y=0;y<h;y+=2)for(let x=0;x<w;x+=2)if(Math.abs(g(x,y)-bg)>40){if(x<x0)x0=x;if(x>x1)x1=x;if(y<y0)y0=y;if(y>y1)y1=y}
+ if(x1-x0<20||y1-y0<20)return c;const m=10;x0=Math.max(0,x0-m);y0=Math.max(0,y0-m);x1=Math.min(w,x1+m);y1=Math.min(h,y1+m);
+ const o=cv(x1-x0,y1-y0);o.getContext('2d').drawImage(c,x0,y0,o.width,o.height,0,0,o.width,o.height);return o}
+function enhance(c){const w=c.width,h=c.height,o=cv(w,h),x=o.getContext('2d');x.drawImage(c,0,0);const d=x.getImageData(0,0,w,h),p=d.data,n=w*h,g=new Float32Array(n);let s=0;
+ for(let i=0;i<n;i++){g[i]=.299*p[4*i]+.587*p[4*i+1]+.114*p[4*i+2];s+=g[i]}
+ if(chk('sInv')&&s/n<110)for(let i=0;i<n;i++)g[i]=255-g[i];
+ if(chk('sSh')){const gc=cv(w,h),gx=gc.getContext('2d'),gd=gx.createImageData(w,h);for(let i=0;i<n;i++){gd.data[4*i]=gd.data[4*i+1]=gd.data[4*i+2]=g[i];gd.data[4*i+3]=255}gx.putImageData(gd,0,0);
+  const sm=cv(w/8,h/8);sm.getContext('2d').drawImage(gc,0,0,sm.width,sm.height);const bc=cv(w,h),bx=bc.getContext('2d');bx.filter='blur(6px)';bx.drawImage(sm,0,0,w,h);
+  const b=bx.getImageData(0,0,w,h).data;for(let i=0;i<n;i++)g[i]=Math.min(255,g[i]/(b[4*i]+1)*235)}
+ const ct=val('sCt')/100,br=val('sBr'),th=val('sTh'),bw=chk('sBw');
+ for(let i=0;i<n;i++){let v=(g[i]-128)*ct+128+br;v=bw?(v>th?255:0):Math.max(0,Math.min(255,v));p[4*i]=p[4*i+1]=p[4*i+2]=v;p[4*i+3]=255}
+ x.putImageData(d,0,0);return o}
+// ---------- queue ----------
+async function add(files){for(const f of files){try{if(/\.pptx$/i.test(f.name)){await pptx(f);continue}
+ const b=await createImageBitmap(f),s=Math.min(1,2400/Math.max(b.width,b.height)),c=cv(b.width*s,b.height*s);c.getContext('2d').drawImage(b,0,0,c.width,c.height);
+ Q.push({id:++uid,name:f.name,c:chk('ac')?crop(c):c,text:'',st:'Waiting'})}catch(e){msg('Could not read '+f.name)}}draw()}
+function draw(){const q=$('#q');q.innerHTML='';Q.forEach((it,i)=>{const t=document.createElement('div');t.className='t'+(i===sel?' s':'');t.draggable=true;t.title=it.name;
+ const c=cv(it.c.width*64/it.c.height,64);c.getContext('2d').drawImage(it.c,0,0,c.width,c.height);t.append(c);const x=document.createElement('span');x.textContent='×';
+ x.onclick=e=>{e.stopPropagation();Q.splice(i,1);sel=Math.min(sel,Q.length-1);draw()};t.append(x);t.onclick=()=>{sel=i;draw()};
+ t.ondragstart=e=>e.dataTransfer.setData('i',i);t.ondragover=e=>e.preventDefault();t.ondrop=e=>{e.preventDefault();e.stopPropagation();const f=+e.dataTransfer.getData('i');if(isNaN(f))return;Q.splice(i,0,Q.splice(f,1)[0]);sel=i;draw()};q.append(t)});
+ pvR();if($('#cr').classList.contains('a'))loadCrop()}
+const dz=$('#dz');dz.onclick=()=>$('#fi').click();$('#fi').onchange=e=>add(e.target.files);
+dz.ondragover=e=>{e.preventDefault();dz.classList.add('o')};dz.ondragleave=()=>dz.classList.remove('o');
+dz.ondrop=e=>{e.preventDefault();dz.classList.remove('o');if(e.dataTransfer.files.length)add(e.dataTransfer.files)};$('#clr').onclick=()=>{Q=[];sel=0;draw()};
+function pvR(){const p=$('#pv');if(!Q[sel]){p.width=p.height=1;return}const s=Q[sel].c,k=Math.min(1,700/s.width,420/s.height),t=cv(s.width*k,s.height*k);t.getContext('2d').drawImage(s,0,0,t.width,t.height);
+ const o=chk('sOn')?enhance(t):t;p.width=o.width;p.height=o.height;p.getContext('2d').drawImage(o,0,0)}
+$$('#sOn,#sSh,#sInv,#sBw,#sTh,#sBr,#sCt').forEach(e=>e.oninput=pvR);
+// ---------- PDF ----------
+function pdfOf(cs){let d;const sz=$('#sz').value,m=sz==='fit'?0:val('mg')*2.835;cs.forEach(c=>{const w=c.width,h=c.height;let pw,ph;
+ if(sz==='fit'){pw=w*.75;ph=h*.75}else{[pw,ph]=sz==='a4'?[595.28,841.89]:[612,792];const l=$('#or').value==='auto'?w>h:$('#or').value==='l';if(l)[pw,ph]=[ph,pw]}
+ const o=pw>ph?'l':'p';if(!d)d=new jspdf.jsPDF({unit:'pt',format:[pw,ph],orientation:o});else d.addPage([pw,ph],o);
+ const s=Math.min((pw-2*m)/w,(ph-2*m)/h),iw=w*s,ih=h*s;d.addImage(c.toDataURL('image/jpeg',.92),'JPEG',(pw-iw)/2,(ph-ih)/2,iw,ih)});return d}
+async function pages(id){const o=[];for(let i=0;i<Q.length;i++){bar(id,i/Q.length*100,`Preparing page ${i+1}/${Q.length}`);await tick();o.push(chk('sOn')?enhance(Q[i].c):Q[i].c)}return o}
+$('#bPdf').onclick=async()=>{if(!Q.length)return msg('Add images first.');const p=await pages('b1');dl(pdfOf(p).output('blob'),'studio.pdf');bar('b1',100,'Done ✓')};
+$('#bPdfS').onclick=async()=>{if(!Q.length)return msg('Add images first.');const p=await pages('b1'),z=new JSZip();p.forEach((c,i)=>z.file(`page-${i+1}.pdf`,pdfOf([c]).output('arraybuffer')));dl(await z.generateAsync({type:'blob'}),'pdfs.zip');bar('b1',100,'Done ✓')};
+$('#bCrop').onclick=async()=>{for(let i=0;i<Q.length;i++){bar('b1',i/Q.length*100,`Cropping ${i+1}/${Q.length}`);await tick();Q[i].c=crop(Q[i].c)}bar('b1',100,'Cropped ✓');draw()};
+$('#bApply').onclick=async()=>{for(let i=0;i<Q.length;i++){bar('b1',i/Q.length*100,`Scanning ${i+1}/${Q.length}`);await tick();Q[i].c=enhance(Q[i].c)}bar('b1',100,'Scan applied ✓');$('#sOn').checked=false;draw()};
+// ---------- OCR ----------
+async function doOcr(it,id){it.st='Running…';try{W??=await Tesseract.createWorker('eng',1,{logger:m=>{if(m.status==='recognizing text'&&id)bar(id,null,'')}});
+ it.text=(await W.recognize(it.c)).data.text.trim();it.st='Done ✓'}catch(e){it.st='Failed (OCR engine/language data could not load in this environment)'}}
+function ocList(){const l=$('#ol');l.innerHTML='';Q.forEach(it=>{const d=document.createElement('div');d.className='ocr';d.innerHTML=`<b></b> <small></small><textarea></textarea>`;d.querySelector('b').textContent=it.name;d.querySelector('small').textContent=it.st;
+ const t=d.querySelector('textarea');t.value=it.text;t.oninput=()=>it.text=t.value;l.append(d)})}
+$('#bOcr').onclick=async()=>{for(let i=0;i<Q.length;i++){bar('b3',i/Q.length*100,`OCR ${i+1}/${Q.length}: ${Q[i].name}`);ocList();await doOcr(Q[i]);}bar('b3',100,'Finished');ocList()};
+const all=md=>Q.map(i=>(md?`## ${i.name}\n\n`:`--- ${i.name} ---\n`)+i.text).join('\n\n');
+$('#cp').onclick=()=>navigator.clipboard.writeText(all()).then(()=>msg('Copied.'),()=>msg('Clipboard blocked; select text manually.'));
+$('#eT').onclick=()=>dl(new Blob([all()],{type:'text/plain'}),'ocr.txt');$('#eM').onclick=()=>dl(new Blob([all(1)],{type:'text/markdown'}),'ocr.md');$('#eP').onclick=()=>dl(tpdf(all(1)).output('blob'),'ocr.pdf');
+// ---------- text -> PDF ----------
+function tpdf(txt){const d=new jspdf.jsPDF({unit:'pt',format:'a4'}),Wd=595,H=842,m=56,fs=val('fs'),ls=val('ls');let pg=1,y;
+ const top=()=>{y=m+(val('fs')>0&&$('#hd').value?16:0);d.setFont('helvetica','normal');d.setFontSize(9);if($('#hd').value)d.text($('#hd').value,m,32);if($('#ft').value)d.text($('#ft').value.replace('{p}',pg),m,H-30)};top();
+ for(let ln of txt.split('\n')){if(ln.trim()==='---pagebreak---'){d.addPage();pg++;top();continue}
+  let f=fs,st='normal',t=ln.replace(/\*\*|__/g,'');const h=t.match(/^(#{1,3})\s+(.*)/);if(h){f=fs*[1.8,1.5,1.25][h[1].length-1];st='bold';t=h[2]}else t=t.replace(/^\s*[-*]\s+/,'• ');
+  d.setFont('helvetica',st);d.setFontSize(f);for(const w of d.splitTextToSize(t||' ',Wd-2*m)){if(y+f*ls>H-m){d.addPage();pg++;top()}d.text(w,m,y+f);y+=f*ls}}return d}
+$('#bTp').onclick=()=>dl(tpdf($('#tt').value).output('blob'),'text.pdf');
+// ---------- PPTX ----------
+const wrap=(x,c,y,t,mw,lh)=>{let l='';for(const w of t.split(' ')){if(x.measureText(l+w).width>mw&&l){x.fillText(l,c,y);y+=lh;l=''}l+=w+' '}x.fillText(l,c,y);return y+lh};
+async function pptx(f){const z=await JSZip.loadAsync(f),ns=Object.keys(z.files).filter(n=>/^ppt\/slides\/slide\d+\.xml$/.test(n)).sort((a,b)=>a.match(/\d+/)-b.match(/\d+/));
+ for(const n of ns){const xml=await z.file(n).async('string'),tx=[...xml.matchAll(/<a:t>([^<]*)<\/a:t>/g)].map(m=>m[1].replace(/&amp;/g,'&').replace(/&lt;/g,'<').replace(/&gt;/g,'>')),rf=z.file(n.replace('slides/','slides/_rels/')+'.rels');let im=null;
+  if(rf){const m=(await rf.async('string')).match(/Target="\.\.\/media\/([^"]+\.(?:png|jpe?g|webp|gif))"/i);if(m)try{im=await createImageBitmap(await z.file('ppt/media/'+m[1]).async('blob'))}catch(e){}}
+  const c=cv(1280,720),x=c.getContext('2d');x.fillStyle='#fff';x.fillRect(0,0,1280,720);x.fillStyle='#111';x.textBaseline='top';const tw=im?560:1160;let y=50;
+  if(tx[0]){x.font='bold 44px sans-serif';y=wrap(x,60,y,tx[0],tw,54)+20}x.font='26px sans-serif';for(const t of tx.slice(1)){if(y>660)break;y=wrap(x,60,y,t,tw,34)+6}
+  if(im){const s=Math.min(560/im.width,620/im.height);x.drawImage(im,660,50,im.width*s,im.height*s)}
+  Q.push({id:++uid,name:`${f.name} · slide ${Q.length+1}`,c,text:'',st:'Waiting'})}
+ msg('PPTX loaded as simplified slides (text + first image per slide, not pixel-perfect). Reorder in the queue, then export from the first tab.')}
+$('#bPp').onclick=()=>$('#pf').click();$('#pf').onchange=async e=>{await add(e.target.files);draw()};
+// ---------- batch ----------
+$('#pre').onchange=()=>{const v=$('#pre').value.split(',');['crop','bw','ocr','txt','pdf'].forEach(k=>$('#p-'+k).checked=v.includes(k))};$('#pre').onchange();
+$('#run').onclick=async()=>{const n=Q.length;if(!n)return msg('Add images first.');const S=['crop','bw','ocr','txt','pdf'].filter(k=>chk('p-'+k));
+ for(let i=0;i<n;i++){const it=Q[i];bar('b2',i/n*100,`File ${i+1}/${n}: ${it.name}`);await tick();if(S.includes('crop'))it.c=crop(it.c);if(S.includes('bw')){await tick();it.c=enhance(it.c)}if(S.includes('ocr'))await doOcr(it,'b2')}
+ bar('b2',100,'Pipeline finished ✓');draw();if(S.includes('txt'))dl(new Blob([all()],{type:'text/plain'}),'batch.txt');
+ if(S.includes('pdf'))dl(pdfOf(Q.map(i=>i.c)).output('blob'),'batch.pdf');if(S.includes('ocr'))ocList()};
+// ---------- crop studio ----------
+const cc=$('#cc'),cx=cc.getContext('2d');let V={r:0,fx:1,fy:1,z:1,px:0,py:0,fr:null},drag=null,src;
+function fit(){return Math.min(cc.width/ (V.r%180?src.height:src.width),cc.height/(V.r%180?src.width:src.height))*.9}
+function place(x,k){x.translate(cc.width/2+V.px,cc.height/2+V.py);x.rotate(V.r*Math.PI/180);x.scale(k*V.fx,k*V.fy);x.drawImage(src,-src.width/2,-src.height/2)}
+function setFrame(){const a=val('ra');if(!a)return;let w=cc.width*.7,h=w/a;if(h>cc.height*.8){h=cc.height*.8;w=h*a}V.fr={x:(cc.width-w)/2,y:(cc.height-h)/2,w,h}}
+function loadCrop(){src=Q[sel]?.c;if(!src)return;V={r:0,fx:1,fy:1,z:1,px:0,py:0,fr:null};$('#zm').value=100;setFrame();rc()}
+function rc(){if(!src)return;cx.fillStyle='#777';cx.fillRect(0,0,cc.width,cc.height);cx.save();place(cx,fit()*V.z);cx.restore();const f=V.fr;
+ if(f){cx.fillStyle='rgba(0,0,0,.5)';cx.beginPath();cx.rect(0,0,cc.width,cc.height);cx.rect(f.x,f.y,f.w,f.h);cx.fill('evenodd');cx.strokeStyle='#fff';cx.strokeRect(f.x,f.y,f.w,f.h)}}
+$('#ra').onchange=()=>{V.fr=null;setFrame();rc()};$('#rL').onclick=()=>{V.r-=90;rc()};$('#rR').onclick=()=>{V.r+=90;rc()};$('#fH').onclick=()=>{V.fx*=-1;rc()};$('#fV').onclick=()=>{V.fy*=-1;rc()};$('#zm').oninput=e=>{V.z=e.target.value/100;rc()};
+const pt=e=>{const b=cc.getBoundingClientRect();return[(e.clientX-b.left)*cc.width/b.width,(e.clientY-b.top)*cc.height/b.height]};
+cc.onpointerdown=e=>{cc.setPointerCapture(e.pointerId);drag=pt(e);if(!val('ra'))V.fr={x:drag[0],y:drag[1],w:0,h:0}};
+cc.onpointermove=e=>{if(!drag)return;const[x,y]=pt(e);if(val('ra')){V.px+=x-drag[0];V.py+=y-drag[1];drag=[x,y]}else{V.fr.w=x-drag[0];V.fr.h=y-drag[1]}rc()};
+cc.onpointerup=()=>{drag=null;const f=V.fr;if(f&&f.w<0){f.x+=f.w;f.w*=-1}if(f&&f.h<0){f.y+=f.h;f.h*=-1}};
+cc.onwheel=e=>{e.preventDefault();V.z=Math.max(.5,Math.min(4,V.z*(e.deltaY<0?1.08:.93)));$('#zm').value=V.z*100;rc()};
+function cropOut(){const f=V.fr;if(!f||f.w<5||f.h<5)return null;const k=fit()*V.z,o=cv(f.w/k,f.h/k),x=o.getContext('2d');x.scale(1/k,1/k);x.translate(-f.x,-f.y);place(x,k);return o}
+$('#cAp').onclick=()=>{const o=cropOut();if(!o)return msg('Draw or choose a crop frame first.');Q[sel].c=o;draw();msg('Crop applied to the selected photo.')};
+$('#cDl').onclick=()=>{const o=cropOut()||src;o&&o.toBlob(b=>dl(b,'crop.png'))};
+// ---------- video ----------
+const vc=$('#vc'),vx=vc.getContext('2d');let playing=0;
+$('#va').onchange=()=>{const[w,h]=$('#va').value.split(',');vc.width=w;vc.height=h;vf(0)};
+function vimg(it,u,i,dx,a){const W2=vc.width,H=vc.height,k=chk('kb')?.15*(i%2?1-u:u):0,s=Math.max(W2/it.c.width,H/it.c.height)*(1+k),pan=chk('kb')?(i%2?1:-1)*(u-.5)*.04*W2:0;
+ vx.globalAlpha=a;vx.drawImage(it.c,W2/2+dx+pan-it.c.width*s/2,H/2-it.c.height*s/2,it.c.width*s,it.c.height*s);vx.globalAlpha=1}
+const dur=()=>val('vd2')/val('vs');
+function vf(t){const n=Q.length,W2=vc.width,H=vc.height;vx.fillStyle='#000';vx.fillRect(0,0,W2,H);if(!n)return;const d=dur(),i=Math.min(n-1,t/d|0),lt=t-i*d,tr=Math.min(.6,d/3),m=$('#vt').value;
+ if(i>0&&lt<tr&&m!=='none'){const p=lt/tr;vimg(Q[i-1],1,i-1,m==='slide'?-p*W2:0,1);vimg(Q[i],lt/d,i,m==='slide'?(1-p)*W2:0,m==='fade'?p:1)}else vimg(Q[i],lt/d,i,0,1);
+ const tx=$('#vx').value;if(tx){vx.font=`bold ${H*.06|0}px sans-serif`;vx.textAlign='center';vx.lineWidth=6;vx.strokeStyle='#000';vx.fillStyle='#fff';vx.strokeText(tx,W2/2,H*.9);vx.fillText(tx,W2/2,H*.9)}}
+function play(cb,rec){const total=Q.length*dur(),t0=performance.now();playing=1;(function f(){const t=(performance.now()-t0)/1000;if(!playing||t>=total){playing=0;vf(Math.max(0,total-.01));cb&&cb();return}vf(t);if(rec)bar('b4',t/total*100,'Recording '+(t|0)+'s / '+(total|0)+'s');requestAnimationFrame(f)})()}
+$('#vp').onclick=()=>{if(!Q.length)return msg('Add photos first.');playing?playing=0:play()};
+$('#vr').onclick=()=>{if(!Q.length)return msg('Add photos first.');if(!window.MediaRecorder)return msg('MediaRecorder is not supported in this browser.');
+ const mt=['video/mp4;codecs=avc1','video/webm;codecs=vp9','video/webm'].find(t=>MediaRecorder.isTypeSupported(t));const rec=new MediaRecorder(vc.captureStream(30),{mimeType:mt,videoBitsPerSecond:6e6}),ch=[];
+ rec.ondataavailable=e=>e.data.size&&ch.push(e.data);rec.onstop=()=>{dl(new Blob(ch,{type:mt}),'photo-video.'+(mt.includes('mp4')?'mp4':'webm'));bar('b4',100,'Video saved ✓')};rec.start();play(()=>setTimeout(()=>rec.stop(),200),1)};
+</script></body></html>
